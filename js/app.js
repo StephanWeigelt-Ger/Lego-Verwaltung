@@ -254,6 +254,26 @@ async function autoResearch(id, overwrite = false) {
   if (location.hash === '#/set/' + id) renderSet(id);
 }
 
+// ---------- Marktwerte von BrickLink übernehmen ----------
+// Eigene Eingaben (marketValueSource 'manuell' oder ältere Werte ohne Quelle) bleiben unverändert.
+async function applyMarketValues(sets = data.all()) {
+  const changed = [];
+  for (const s of sets) {
+    if (!s.number) continue;
+    const manual = s.marketValueSource === 'manuell' || (s.marketValue && !s.marketValueSource);
+    if (manual) continue;
+    const bl = await research.lookupMarket(s.number);
+    if (!bl) continue;
+    if (s.marketValue === bl.value && s.marketValueSource === 'BrickLink') continue;
+    s.marketValue = bl.value;
+    s.marketValueSource = 'BrickLink';
+    s.marketValueAt = bl.date;
+    changed.push(s);
+  }
+  if (changed.length) await data.saveMany(changed);
+  return changed.length;
+}
+
 // ---------- Set-Detail ----------
 function valueStats(s) {
   const act = activeCopies(s);
@@ -265,7 +285,8 @@ function valueStats(s) {
   const tile = (val, label) => `<div class="stat"><b>${val}</b><span>${label}</span></div>`;
   return `<div class="stats set-stats" style="margin-top:12px">
     <label class="stat" title="Marktwert bearbeiten"><b><input class="mv-input" id="mvInput" type="number" step="0.01" inputmode="decimal" value="${esc(mv ?? '')}" placeholder="eintragen"> €</b>
-      <span>Marktwert aktuell${n > 1 ? ' je Exemplar' : ''}${s.marketValueAt ? ' · Stand ' + dateDe(s.marketValueAt.slice(0, 10)) : ''}</span></label>
+      <span>Marktwert${n > 1 ? ' je Exemplar' : ''}${s.marketValueSource === 'BrickLink' ? ' (BrickLink' : mv ? ' (eigene Eingabe' : ''}${mv && s.marketValueAt ? ', Stand ' + dateDe(s.marketValueAt.slice(0, 10)) : ''}${mv ? ')' : ''}</span>
+      <span id="mvHint" class="small"></span></label>
     ${tile(eur(s.uvp), 'UVP')}
     ${n ? tile(priced.length ? eur(ek) : '–', n > 1 ? `Einkauf gesamt (${n} Exemplare)` : 'Einkaufspreis') : ''}
     ${diff !== null ? `<div class="stat"><b class="${diff >= 0 ? 'pos' : 'neg'}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))}</b><span>${diff >= 0 ? 'Wertzuwachs' : 'Wertverlust'} ggü. Einkauf${ek ? ' (' + Math.round((diff / ek) * 100) + ' %)' : ''}</span></div>` : ''}
@@ -346,7 +367,7 @@ function renderSet(id) {
       if (typeof v === 'string') v = v.trim();
       const numberChanged = f === 'number' && normalizeSetNumber(v) !== normalizeSetNumber(s.number);
       s[f] = f === 'number' ? normalizeSetNumber(v) : v;
-      if (f === 'marketValue') s.marketValueAt = v === null ? '' : now();
+      if (f === 'marketValue') { s.marketValueAt = v === null ? '' : now(); s.marketValueSource = v === null ? '' : 'manuell'; }
       await data.save(s);
       if (numberChanged && s.number) { autoResearch(id, true); return; }
       if (['number', 'name', 'availability', 'wishlist', 'uvp', 'year', 'theme', 'marketValue'].includes(f)) renderSet(id);
@@ -406,9 +427,26 @@ function renderSet(id) {
     await data.remove(s.id);
     location.hash = '#/';
   };
+  research.lookupMarket(s.number).then((bl) => {
+    const h = $('#mvHint');
+    if (!h || !bl) return;
+    if (s.marketValueSource === 'BrickLink') {
+      h.innerHTML = `<span class="muted">${bl.sold ? `Ø ${bl.sales} Verkäufe neu, 6 Monate, Europa` : 'Ø Angebote neu, Europa (keine Verkäufe)'}</span>`;
+    } else if (Math.abs((s.marketValue || 0) - bl.value) >= 0.01) {
+      h.innerHTML = `<a href="#" id="mvTake">BrickLink: ${eur(bl.value)} übernehmen</a>`;
+      $('#mvTake').onclick = async (ev) => {
+        ev.preventDefault();
+        s.marketValue = null; s.marketValueSource = '';
+        await applyMarketValues([s]);
+        renderSet(s.id);
+      };
+    }
+  });
   $('#mvInput').addEventListener('change', async (e) => {
     s.marketValue = numOrNull(e.target.value);
     s.marketValueAt = s.marketValue === null ? '' : now();
+    s.marketValueSource = s.marketValue === null ? '' : 'manuell';
+    if (s.marketValue === null) await applyMarketValues([s]);
     await data.save(s);
     renderSet(id);
   });
@@ -760,6 +798,9 @@ async function init() {
   }
   await data.load();
   data.onAfterSync(() => dropimport.run());
+  const rerender = (n) => { if (n && !document.activeElement?.matches('input, textarea, select')) route(); };
+  data.onAfterSync(async () => rerender(await applyMarketValues()));
+  applyMarketValues().then(rerender).catch(console.error);
   window.addEventListener('lego-import', (e) => { toast(`Import aus der Excel-Liste: ${e.detail.count} Sets übernommen.`, 5000); route(); });
   try {
     if (await dbx.finishLoginIfNeeded()) toast('Mit Dropbox verbunden.');

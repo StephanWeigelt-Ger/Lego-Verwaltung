@@ -117,3 +117,26 @@ export async function enrich(set, { overwrite = false } = {}) {
   };
   return set;
 }
+
+// ---------- Marktwert (BrickLink, täglich per GitHub Action in data/marktwert.json) ----------
+let marketPromise = null;
+function marketData() {
+  if (!marketPromise) {
+    marketPromise = fetch('data/marktwert.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+  }
+  return marketPromise;
+}
+
+// { value, sold, stock, sales, date } oder null
+export async function lookupMarket(number) {
+  if (!number) return null;
+  const m = await marketData();
+  const e = m[bricksetNumber(number)];
+  if (!e) return null;
+  const [sold, stock, sales, date] = e;
+  const value = sold || stock;
+  if (!value) return null;
+  return { value, sold, stock, sales, date };
+}

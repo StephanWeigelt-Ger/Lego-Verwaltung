@@ -66,7 +66,8 @@ export function newSet(fields = {}) {
     availability: '',  // '', 'erhältlich', 'retired'
     retiredDate: '',   // letzter Verkaufstag bei LEGO
     marketValue: null, // geschätzter aktueller Marktwert in Euro (je Exemplar)
-    marketValueAt: '', // wann der Marktwert zuletzt eingetragen wurde
+    marketValueAt: '', // Stand des Marktwerts
+    marketValueSource: '', // 'BrickLink' (automatisch) oder 'manuell'
     imageUrl: '',      // offizielles Setbild (Recherche)
     wishlist: false,   // nur Wunschliste, noch nicht gekauft
     notes: '',
