@@ -31,8 +31,8 @@ function toast(msg, ms = 2800) {
 function activeCopies(s) { return s.copies.filter((c) => !c.soldDate && c.soldPrice === null); }
 
 function setImage(s) {
-  if (s.photos.length) return s.photos[0].thumb;
-  return s.imageUrl || '';
+  if (s.imageUrl) return s.imageUrl;
+  return s.number ? `https://cdn.rebrickable.com/media/sets/${encodeURIComponent(research.bricksetNumber(s.number))}.jpg` : '';
 }
 
 function sortSets(list, by) {
@@ -237,7 +237,7 @@ function renderNew() {
     await data.save(set);
     location.hash = '#/set/' + set.id;
     if (!existing && number) await autoResearch(set.id);
-    if (photoFile) { await new Promise((r) => setTimeout(r, 50)); await processPhoto(data.get(set.id), photoFile); }
+    if (photoFile) { await new Promise((r) => setTimeout(r, 50)); const fresh = data.get(set.id); await processPhoto(fresh, photoFile, fresh.copies.length ? fresh.copies[fresh.copies.length - 1].id : undefined); }
   };
   $('#nCreate').onclick = () => create(false);
   $('#nLater').onclick = () => create(true);
@@ -281,6 +281,7 @@ function renderSet(id) {
   if (!s) { app.innerHTML = '<div class="empty">Set nicht gefunden. <a href="#/">Zur Übersicht</a></div>'; return; }
   const img = setImage(s);
   const r = s.research;
+  const loose = s.photos.filter((p) => !s.copies.some((c) => c.id === p.copyId));
   app.innerHTML = `
     <div class="row" style="margin-bottom:8px"><a href="#/" class="btn small">← Übersicht</a><span class="spacer"></span>
       <button class="btn small danger" id="delSet">Set löschen</button></div>
@@ -331,13 +332,9 @@ function renderSet(id) {
     ${s.copies.length ? `<p class="muted small">Summe Einkauf: ${eur(s.copies.reduce((a, c) => a + (c.price || 0), 0))}
       · Durchschnitt: ${eur(s.copies.filter((c) => c.price).reduce((a, c, _, arr) => a + c.price / arr.length, 0) || null)}</p>` : ''}
 
-    <h2>Fotos zum Set allgemein (${s.photos.filter((p) => !s.copies.some((c) => c.id === p.copyId)).length})</h2>
-    <p class="muted small">Fotos von Beschädigungen am besten direkt beim jeweiligen Exemplar oben hinzufügen. Ein Foto lässt sich auch nachträglich einem Exemplar zuordnen: antippen und „Gehört zu“ ändern.</p>
-    <div class="row" style="margin-bottom:10px">
-      <label class="btn">📷 Foto aufnehmen<input type="file" accept="image/*" capture="environment" id="camInput" hidden></label>
-      <label class="btn">🖼️ Aus Mediathek<input type="file" accept="image/*" multiple id="libInput" hidden></label>
-    </div>
-    <div class="photos">${s.photos.filter((p) => !s.copies.some((c) => c.id === p.copyId)).map(photoTile).join('')}</div>
+    ${loose.length ? `<h2>Fotos ohne Exemplar (${loose.length})</h2>
+    <p class="muted small">Diese Fotos gehören noch zu keinem Exemplar. Foto antippen und unter „Gehört zu“ das Exemplar wählen.</p>
+    <div class="photos">${loose.map(photoTile).join('')}</div>` : ''}
   `;
 
   // Setfelder speichern
@@ -384,6 +381,20 @@ function renderSet(id) {
       renderSet(id);
     };
   });
+  $$('[data-dupcopy]').forEach((b) => {
+    b.onclick = async () => {
+      const src = s.copies.find((c) => c.id === b.dataset.dupcopy);
+      const n = parseInt(prompt('Wie viele weitere Exemplare mit diesen Angaben (Kaufdatum, Preis, Händler, Zustand, Verpackung, Lagerort …) anlegen?', '1'), 10);
+      if (!n || n < 1) return;
+      const at = s.copies.indexOf(src) + 1;
+      const dups = Array.from({ length: Math.min(n, 50) }, () => newCopy({ ...structuredClone(src), id: undefined, soldDate: '', soldPrice: null }));
+      dups.forEach((d) => { d.id = newCopy().id; });
+      s.copies.splice(at, 0, ...dups);
+      await data.save(s);
+      renderSet(id);
+      toast(dups.length === 1 ? 'Exemplar dupliziert (ohne Fotos).' : dups.length + ' Exemplare angelegt (ohne Fotos).');
+    };
+  });
   $('#addCopy').onclick = async () => {
     s.copies.push(newCopy({ purchaseDate: new Date().toISOString().slice(0, 10) }));
     s.wishlist = false;
@@ -402,8 +413,6 @@ function renderSet(id) {
     renderSet(id);
   });
   $('#doResearch').onclick = () => autoResearch(id, s.research?.status === 'ok' ? confirm('Vorhandene Werte mit den recherchierten Werten überschreiben?') : false);
-  $('#camInput').onchange = (e) => handlePhotos(s, e.target.files);
-  $('#libInput').onchange = (e) => handlePhotos(s, e.target.files);
   $$('[data-copyphoto]').forEach((el) => (el.onchange = (e) => handlePhotos(s, e.target.files, el.dataset.copyphoto)));
   $$('[data-photo]').forEach((el) => (el.onclick = () => showPhoto(s, el.dataset.photo)));
 }
@@ -417,7 +426,7 @@ function copyCard(s, c, i) {
     <div class="copy-head"><h3>Exemplar ${i + 1}</h3>
       ${c.soldDate || c.soldPrice !== null ? '<span class="badge">verkauft</span>' : ''}
       ${c.price === null || c.price === undefined ? '<span class="badge warn">Preis fehlt</span>' : ''}
-      <span class="spacer"></span><button class="btn small danger" data-delcopy="${c.id}">Löschen</button></div>
+      <span class="spacer"></span><button class="btn small" data-dupcopy="${c.id}" title="Weiteres Exemplar mit gleichen Angaben">⧉ Duplizieren</button><button class="btn small danger" data-delcopy="${c.id}">Löschen</button></div>
     <div class="grid">
       <label class="field"><span>Kaufdatum</span><input type="date" data-c="${c.id}" data-cf="purchaseDate" value="${esc(c.purchaseDate)}"></label>
       <label class="field"><span>Einkaufspreis (€)</span><input type="number" step="0.01" inputmode="decimal" data-c="${c.id}" data-cf="price" value="${esc(c.price ?? '')}"></label>
@@ -498,7 +507,7 @@ function processPhoto(set, file, copyId = undefined) {
       <div class="row" style="margin-top:8px" id="glareRow"><span class="small muted">Spiegelungen reduzieren:</span>
         <div class="seg" id="glareSeg"><button data-g="0">aus</button><button data-g="0.8" class="on">normal</button><button data-g="1">stark</button></div></div>
       <label class="field" style="margin-top:12px"><span>Gehört zu</span><select id="pCopy">
-        <option value="">Set allgemein</option>
+        <option value="">noch keinem Exemplar</option>
         ${set.copies.map((c, i) => `<option value="${c.id}" ${(copyId === undefined ? set.copies.length === 1 : copyId === c.id) ? 'selected' : ''}>Exemplar ${i + 1}${c.purchaseDate ? ' (gekauft ' + dateDe(c.purchaseDate) + ')' : ''}</option>`).join('')}
       </select></label>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="pSave">Speichern</button><button class="btn" id="pCancel">Verwerfen</button></div>`;
@@ -536,9 +545,9 @@ async function showPhoto(set, photoId) {
   const p = set.photos.find((x) => x.id === photoId);
   const m = modal(`<img class="preview" src="${p.thumb}" alt="">
     <p class="muted small" id="pInfo">Lade Foto in voller Größe …</p>
-    <label class="field"><span>Gehört zu</span><select id="pCopy"><option value="">Set allgemein</option>
+    <label class="field"><span>Gehört zu</span><select id="pCopy"><option value="">noch keinem Exemplar</option>
       ${set.copies.map((c, i) => `<option value="${c.id}" ${p.copyId === c.id ? 'selected' : ''}>Exemplar ${i + 1}</option>`).join('')}</select></label>
-    <div class="row" style="margin-top:12px"><button class="btn" id="pFirst">Als Titelbild</button><a class="btn" id="pDl" download="lego-${esc(set.number)}.jpg">Herunterladen</a>
+    <div class="row" style="margin-top:12px"><a class="btn" id="pDl" download="lego-${esc(set.number)}.jpg">Herunterladen</a>
       <span class="spacer"></span><button class="btn danger" id="pDel">Löschen</button><button class="btn" id="pClose">Schließen</button></div>`);
   try {
     const blob = await data.getPhotoBlob(photoId);
@@ -551,7 +560,6 @@ async function showPhoto(set, photoId) {
   } catch (e) { m.querySelector('#pInfo').textContent = 'Fehler: ' + e.message; }
   m.querySelector('#pClose').onclick = () => m.remove();
   m.querySelector('#pCopy').onchange = async (e) => { p.copyId = e.target.value || null; await data.save(set); renderSet(set.id); };
-  m.querySelector('#pFirst').onclick = async () => { set.photos = [p, ...set.photos.filter((x) => x !== p)]; await data.save(set); m.remove(); renderSet(set.id); };
   m.querySelector('#pDel').onclick = async () => {
     if (!confirm('Foto löschen?')) return;
     set.photos = set.photos.filter((x) => x.id !== photoId);
