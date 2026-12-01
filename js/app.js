@@ -320,7 +320,8 @@ function renderSet(id) {
         <div class="row" style="margin-top:12px">
           <button class="btn small" id="doResearch">🔎 Daten recherchieren</button>
           ${s.number ? `<a class="btn small" href="${research.bricksetUrl(s.number)}" target="_blank" rel="noopener">Brickset ↗</a>
-          <a class="btn small" href="https://www.bricklink.com/v2/catalog/catalogitem.page?S=${encodeURIComponent(research.bricksetNumber(s.number))}#T=P" target="_blank" rel="noopener">Marktpreis (BrickLink) ↗</a>` : ''}
+          <a class="btn small" href="https://www.bricklink.com/v2/catalog/catalogitem.page?S=${encodeURIComponent(research.bricksetNumber(s.number))}#T=P" target="_blank" rel="noopener">Marktpreis (BrickLink) ↗</a>
+          <a class="btn small" href="https://www.ebay.de/sch/i.html?_nkw=${encodeURIComponent('LEGO ' + s.number.replace(/-1$/, '') + ' neu')}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">Verkaufte Angebote (eBay) ↗</a>` : ''}
         </div>
         ${r ? `<p class="muted small">Letzte Recherche: ${new Date(r.at).toLocaleString('de-DE')} (${esc(r.source)})${r.message ? ' – ' + esc(r.message) : ''}</p>` : ''}
       </div>
