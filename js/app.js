@@ -127,7 +127,7 @@ function setItem(s) {
     ${img ? `<img class="thumb" src="${esc(img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="thumb">🧱</div>'}
     <div>
       <div class="title">${esc(s.number)} ${esc(s.name)}</div>
-      <div class="meta">${[s.theme, s.year].filter(Boolean).map(esc).join(' · ')}${s.uvp ? ' · UVP ' + eur(s.uvp) : ''}</div>
+      <div class="meta">${[s.theme, s.year].filter(Boolean).map(esc).join(' · ')}${s.uvp ? ' · UVP ' + eur(s.uvp) : ''}${s.marketValue ? ' · Marktwert ' + eur(s.marketValue) : ''}</div>
       <div class="badges">
         ${s.wishlist ? '<span class="badge warn">Wunschliste</span>' : `<span class="badge">${act.length}× vorhanden</span>`}
         ${conds.length ? `<span class="badge">Zustand ${conds.join(' / ')}</span>` : ''}
@@ -170,8 +170,10 @@ function renderNew() {
   let photoFile = null;
   let previewTimer;
   const showPreview = async () => {
+    if (!$('#nNumber')) return; // Seite wurde inzwischen verlassen
     const n = normalizeSetNumber($('#nNumber').value);
     const hit = n ? await research.lookupCatalog(n) : null;
+    if (!$('#nPreview')) return;
     $('#nPreview').innerHTML = hit
       ? `<b>${esc(hit.name)}</b> · ${esc([hit.theme, hit.year, hit.pieces ? hit.pieces + ' Teile' : '', hit.uvp ? 'UVP ' + eur(hit.uvp) : ''].filter(Boolean).join(' · '))}`
       : n.length >= 3 ? '<span class="muted">Noch kein Treffer im Set-Katalog</span>' : '';
@@ -253,6 +255,23 @@ async function autoResearch(id, overwrite = false) {
 }
 
 // ---------- Set-Detail ----------
+function valueStats(s) {
+  const act = activeCopies(s);
+  const n = act.length;
+  const priced = act.filter((c) => c.price !== null && c.price !== undefined);
+  const ek = priced.reduce((a, c) => a + c.price, 0);
+  const mv = s.marketValue;
+  const diff = mv && priced.length ? mv * priced.length - ek : null;
+  const tile = (val, label) => `<div class="stat"><b>${val}</b><span>${label}</span></div>`;
+  return `<div class="stats set-stats" style="margin-top:12px">
+    <label class="stat" title="Marktwert bearbeiten"><b><input class="mv-input" id="mvInput" type="number" step="0.01" inputmode="decimal" value="${esc(mv ?? '')}" placeholder="eintragen"> €</b>
+      <span>Marktwert aktuell${n > 1 ? ' je Exemplar' : ''}${s.marketValueAt ? ' · Stand ' + dateDe(s.marketValueAt.slice(0, 10)) : ''}</span></label>
+    ${tile(eur(s.uvp), 'UVP')}
+    ${n ? tile(priced.length ? eur(ek) : '–', n > 1 ? `Einkauf gesamt (${n} Exemplare)` : 'Einkaufspreis') : ''}
+    ${diff !== null ? `<div class="stat"><b class="${diff >= 0 ? 'pos' : 'neg'}">${diff >= 0 ? '+' : '−'}${eur(Math.abs(diff))}</b><span>${diff >= 0 ? 'Wertzuwachs' : 'Wertverlust'} ggü. Einkauf${ek ? ' (' + Math.round((diff / ek) * 100) + ' %)' : ''}</span></div>` : ''}
+  </div>`;
+}
+
 function field(label, name, value, type = 'text', extra = '') {
   return `<label class="field"><span>${label}</span><input data-f="${name}" type="${type}" value="${esc(value ?? '')}" ${extra}></label>`;
 }
@@ -275,6 +294,7 @@ function renderSet(id) {
           ${s.availability === 'retired' ? `<span class="badge red">Retired${s.retiredDate ? ' seit ' + dateDe(s.retiredDate) : ''}</span>` : s.availability ? `<span class="badge ok">${esc(s.availability)}</span>` : ''}
           ${s.wishlist ? '<span class="badge warn">Wunschliste</span>' : ''}
         </div>
+        ${valueStats(s)}
         <div class="row" style="margin-top:12px">
           <button class="btn small" id="doResearch">🔎 Daten recherchieren</button>
           ${s.number ? `<a class="btn small" href="${research.bricksetUrl(s.number)}" target="_blank" rel="noopener">Brickset ↗</a>
@@ -311,15 +331,13 @@ function renderSet(id) {
     ${s.copies.length ? `<p class="muted small">Summe Einkauf: ${eur(s.copies.reduce((a, c) => a + (c.price || 0), 0))}
       · Durchschnitt: ${eur(s.copies.filter((c) => c.price).reduce((a, c, _, arr) => a + c.price / arr.length, 0) || null)}</p>` : ''}
 
-    <h2>Fotos (${s.photos.length})</h2>
+    <h2>Fotos zum Set allgemein (${s.photos.filter((p) => !s.copies.some((c) => c.id === p.copyId)).length})</h2>
+    <p class="muted small">Fotos von Beschädigungen am besten direkt beim jeweiligen Exemplar oben hinzufügen. Ein Foto lässt sich auch nachträglich einem Exemplar zuordnen: antippen und „Gehört zu“ ändern.</p>
     <div class="row" style="margin-bottom:10px">
       <label class="btn">📷 Foto aufnehmen<input type="file" accept="image/*" capture="environment" id="camInput" hidden></label>
       <label class="btn">🖼️ Aus Mediathek<input type="file" accept="image/*" multiple id="libInput" hidden></label>
     </div>
-    <div class="photos">${s.photos.map((p) => {
-      const ci = s.copies.findIndex((c) => c.id === p.copyId);
-      return `<div class="photo" data-photo="${p.id}"><img src="${p.thumb}" alt="">${ci >= 0 ? `<span class="tag">Exemplar ${ci + 1}</span>` : ''}</div>`;
-    }).join('')}</div>
+    <div class="photos">${s.photos.filter((p) => !s.copies.some((c) => c.id === p.copyId)).map(photoTile).join('')}</div>
   `;
 
   // Setfelder speichern
@@ -331,9 +349,10 @@ function renderSet(id) {
       if (typeof v === 'string') v = v.trim();
       const numberChanged = f === 'number' && normalizeSetNumber(v) !== normalizeSetNumber(s.number);
       s[f] = f === 'number' ? normalizeSetNumber(v) : v;
+      if (f === 'marketValue') s.marketValueAt = v === null ? '' : now();
       await data.save(s);
       if (numberChanged && s.number) { autoResearch(id, true); return; }
-      if (['number', 'name', 'availability', 'wishlist', 'uvp', 'year', 'theme'].includes(f)) renderSet(id);
+      if (['number', 'name', 'availability', 'wishlist', 'uvp', 'year', 'theme', 'marketValue'].includes(f)) renderSet(id);
     });
   });
   // Exemplarfelder speichern
@@ -376,10 +395,21 @@ function renderSet(id) {
     await data.remove(s.id);
     location.hash = '#/';
   };
+  $('#mvInput').addEventListener('change', async (e) => {
+    s.marketValue = numOrNull(e.target.value);
+    s.marketValueAt = s.marketValue === null ? '' : now();
+    await data.save(s);
+    renderSet(id);
+  });
   $('#doResearch').onclick = () => autoResearch(id, s.research?.status === 'ok' ? confirm('Vorhandene Werte mit den recherchierten Werten überschreiben?') : false);
   $('#camInput').onchange = (e) => handlePhotos(s, e.target.files);
   $('#libInput').onchange = (e) => handlePhotos(s, e.target.files);
+  $$('[data-copyphoto]').forEach((el) => (el.onchange = (e) => handlePhotos(s, e.target.files, el.dataset.copyphoto)));
   $$('[data-photo]').forEach((el) => (el.onclick = () => showPhoto(s, el.dataset.photo)));
+}
+
+function photoTile(p) {
+  return `<div class="photo" data-photo="${p.id}"><img src="${p.thumb}" alt=""></div>`;
 }
 
 function copyCard(s, c, i) {
@@ -407,6 +437,14 @@ function copyCard(s, c, i) {
       <label class="check"><input type="checkbox" data-c="${c.id}" data-cf="complete" ${c.complete ? 'checked' : ''}> vollständig</label>
       <label class="check"><input type="checkbox" data-c="${c.id}" data-cf="instructions" ${c.instructions ? 'checked' : ''}> Anleitung vorhanden</label>
     </div>
+    <div style="margin-top:12px">
+      <span class="muted small">Fotos dieses Exemplars (${s.photos.filter((p) => p.copyId === c.id).length})</span>
+      <div class="row" style="margin:6px 0 8px">
+        <label class="btn small">📷 Foto aufnehmen<input type="file" accept="image/*" capture="environment" data-copyphoto="${c.id}" hidden></label>
+        <label class="btn small">🖼️ Aus Mediathek<input type="file" accept="image/*" multiple data-copyphoto="${c.id}" hidden></label>
+      </div>
+      <div class="photos">${s.photos.filter((p) => p.copyId === c.id).map(photoTile).join('')}</div>
+    </div>
     <details style="margin-top:8px"><summary>Verkauf & Notizen</summary>
       <div class="grid" style="margin-top:10px">
         <label class="field"><span>Verkauft am</span><input type="date" data-c="${c.id}" data-cf="soldDate" value="${esc(c.soldDate)}"></label>
@@ -427,11 +465,11 @@ function modal(html) {
   return m;
 }
 
-async function handlePhotos(set, files) {
-  for (const file of [...files]) await processPhoto(set, file);
+async function handlePhotos(set, files, copyId = undefined) {
+  for (const file of [...files]) await processPhoto(data.get(set.id) || set, file, copyId);
 }
 
-function processPhoto(set, file) {
+function processPhoto(set, file, copyId = undefined) {
   return new Promise(async (resolve) => {
     const m = modal('<p>Foto wird verbessert …</p>');
     let orig, enhanced;
@@ -461,7 +499,7 @@ function processPhoto(set, file) {
         <div class="seg" id="glareSeg"><button data-g="0">aus</button><button data-g="0.8" class="on">normal</button><button data-g="1">stark</button></div></div>
       <label class="field" style="margin-top:12px"><span>Gehört zu</span><select id="pCopy">
         <option value="">Set allgemein</option>
-        ${set.copies.map((c, i) => `<option value="${c.id}" ${set.copies.length === 1 ? 'selected' : ''}>Exemplar ${i + 1}${c.purchaseDate ? ' (gekauft ' + dateDe(c.purchaseDate) + ')' : ''}</option>`).join('')}
+        ${set.copies.map((c, i) => `<option value="${c.id}" ${(copyId === undefined ? set.copies.length === 1 : copyId === c.id) ? 'selected' : ''}>Exemplar ${i + 1}${c.purchaseDate ? ' (gekauft ' + dateDe(c.purchaseDate) + ')' : ''}</option>`).join('')}
       </select></label>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="pSave">Speichern</button><button class="btn" id="pCancel">Verwerfen</button></div>`;
     const prev = box.querySelector('.preview');

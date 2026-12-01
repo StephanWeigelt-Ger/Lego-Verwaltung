@@ -65,7 +65,8 @@ export function newSet(fields = {}) {
     minifigs: null,
     availability: '',  // '', 'erhältlich', 'retired'
     retiredDate: '',   // letzter Verkaufstag bei LEGO
-    marketValue: null, // geschätzter aktueller Marktwert in Euro
+    marketValue: null, // geschätzter aktueller Marktwert in Euro (je Exemplar)
+    marketValueAt: '', // wann der Marktwert zuletzt eingetragen wurde
     imageUrl: '',      // offizielles Setbild (Recherche)
     wishlist: false,   // nur Wunschliste, noch nicht gekauft
     notes: '',

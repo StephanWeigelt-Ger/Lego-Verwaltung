@@ -149,3 +149,9 @@ table.map { width: 100%; border-collapse: collapse; }
 table.map td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .empty { text-align: center; padding: 40px 10px; color: var(--muted); }
 details summary { cursor: pointer; font-weight: 600; }
+.set-stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 0; }
+.set-stats .stat b { font-size: 18px; }
+.stat b.pos { color: var(--ok); }
+.stat b.neg { color: var(--accent); }
+.mv-input { width: 6.5em; font: inherit; font-weight: 700; border: 0; border-bottom: 1px dashed var(--line); background: transparent; color: inherit; padding: 0; }
+.mv-input:focus { outline: none; border-bottom-color: var(--accent); }
